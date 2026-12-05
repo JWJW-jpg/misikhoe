@@ -285,6 +285,16 @@
         if (e.source) e.source.postMessage({ oyo: 1, type: "auth", auth }, e.origin);
         return;
       }
+      // 방문자 수용 기기 번호 (이 앱에 한 번 만들어 계속 사용)
+      if (d.type === "device-get") {
+        let id = "";
+        try {
+          id = localStorage.getItem("oyo_device") || "";
+          if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2)); localStorage.setItem("oyo_device", id); }
+        } catch (err) {}
+        if (e.source) e.source.postMessage({ oyo: 1, type: "device", id }, e.origin);
+        return;
+      }
       if (d.type === "auth-set") {
         try {
           if (d.auth && d.auth.token) localStorage.setItem("oyo_auth", JSON.stringify({ name: String(d.auth.name || "").slice(0, 20), token: String(d.auth.token).slice(0, 80) }));
