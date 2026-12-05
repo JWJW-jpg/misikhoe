@@ -76,13 +76,16 @@
     #sp-text.pop { animation: pop .3s ease-out; }
     @keyframes pop { 0% { transform: scale(.7) } 60% { transform: scale(1.15) } 100% { transform: scale(1) } }
     #sp-sub { font-size: 12px; color: #999; min-height: 16px; }
+    #sp-sound { position: absolute; bottom: calc(28px + env(safe-area-inset-bottom)); border: 1px solid #ddd; background: #fff; color: #555; border-radius: 20px; padding: 8px 14px; font-size: 13px; font-weight: 700; }
+    #sp-sound.on { background: #1f654f; color: #fff; border-color: #1f654f; }
   </style>
 </head>
 <body>
   <div id="splash" aria-label="불러오는 중">
     <div class="sp-stage" id="sp-stage"><canvas id="sp-canvas" width="480" height="368"></canvas></div>
-    <div id="sp-text">와구와구…</div>
+    <div id="sp-text">와구와구</div>
     <div id="sp-sub"></div>
+    <button id="sp-sound" type="button">🔊 소리 켜기</button>
   </div>
 
   <div id="push-bar" role="region" aria-label="알림 설정">
@@ -120,6 +123,37 @@
       setTimeout(tryHide, 450);
     });
 
+    /* ── 로딩 음성: 🔊 소리 켜기를 누른 경우에만 (폰 규칙상 화면을 눌러야 소리가 나요) ── */
+    let soundOn = false;
+    try { soundOn = localStorage.getItem("oyo_sound") === "1"; } catch (e) {}
+    const soundBtn = document.getElementById("sp-sound");
+    const canSpeak = "speechSynthesis" in window;
+    if (!canSpeak) soundBtn.style.display = "none";
+    const paintSound = () => { soundBtn.classList.toggle("on", soundOn); soundBtn.textContent = soundOn ? "🔊 소리 켜짐" : "🔇 소리 켜기"; };
+    paintSound();
+    soundBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      soundOn = !soundOn;
+      try { localStorage.setItem("oyo_sound", soundOn ? "1" : "0"); } catch (err) {}
+      if (soundOn && canSpeak) { try { const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); } catch (err) {} } // 아이폰: 눌렀을 때 소리 잠금 풀기
+      paintSound();
+    });
+    function koVoice() {
+      const vs = (canSpeak && speechSynthesis.getVoices()) || [];
+      return vs.find(v => /ko/i.test(v.lang) && /yuna|google|seoyeon|heami|sunhi/i.test(v.name)) || vs.find(v => /^ko/i.test(v.lang)) || null;
+    }
+    if (canSpeak) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; } catch (e) {} }
+    function sayFinal() {
+      if (!soundOn || !canSpeak) return;
+      try {
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance("아 다 먹었네. 아, 더 먹고 싶네.");
+        u.lang = "ko-KR"; u.rate = 1.05; u.pitch = 1.2;
+        const v = koVoice(); if (v) u.voice = v;
+        speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+
     /* ── 로딩 애니메이션: 밥버거를 와구와구 먹으면서 눈이 점점 빨개지고, 다 먹으면 입장 ── */
     function playSplash(onDone) {
       const cv = document.getElementById("sp-canvas"), ctx = cv.getContext("2d");
@@ -137,7 +171,11 @@
       // 한 입씩 (버거 위쪽 가운데 → 양옆 → 아래로). 먹은 자리만 아래 그림(빈손)이 보여요
       const BITES = [[244,194],[206,201],[284,203],[244,220],[178,226],[312,230],[222,244],[268,247],[190,262],[300,264],[244,272],[244,288]];
       const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const GAP = reduce ? 120 : 290;   // 한 입 간격(ms)
+      const GAP = reduce ? 80 : 193;    // 한 입 간격(ms) — 1.5배 빠르게
+      const START = reduce ? 120 : 233;
+      // 대사: 두 입마다 바뀌어요 (읽을 수 있게)
+      const LINES = ["와구와구", "아 맛있네", "냠냠 쩝쩝", "아 맛있네 아 맛있네", "와구와구!!", "마지막 한 입…"];
+      const FINAL = "아 다 먹었네… 아 더 먹고 싶네 😋";
       let done = 0;
       function draw() {
         ctx.clearRect(0, 0, W, H);
@@ -171,22 +209,24 @@
         done = i + 1;
         stage.classList.remove("chomp"); void stage.offsetWidth; stage.classList.add("chomp");
         if (!reduce) crumbs(x, y);
-        txt.textContent = ["와구", "와구와구", "와구와구…", "냠냠", "쩝쩝", "와구와구!!"][i % 6];
+        const line = LINES[Math.min(LINES.length - 1, Math.floor(i / 2))];
+        if (txt.textContent !== line) { txt.textContent = line; txt.classList.remove("pop"); void txt.offsetWidth; txt.classList.add("pop"); }
         draw();
       }
       function start() {
         started = true; clearTimeout(fail);
         b.drawImage(imgs.top, 0, 0); draw();   // 처음엔 원본 그림 그대로
-        BITES.forEach((_, i) => setTimeout(() => bite(i), 350 + i * GAP));
+        BITES.forEach((_, i) => setTimeout(() => bite(i), START + i * GAP));
         setTimeout(() => {
           // 남은 버거 부분을 걷어내서 다 먹은 모습으로
           b.save(); b.globalCompositeOperation = "destination-out";
           b.beginPath(); b.ellipse(244, 240, 87, 54, 0, 0, 7); b.fill();
           b.beginPath(); b.ellipse(245, 198, 64, 30, 0, 0, 7); b.fill();
           b.restore(); done = BITES.length; draw();
-          txt.textContent = "다 먹었다! 😋"; txt.classList.add("pop");
-          setTimeout(onDone, reduce ? 200 : 650);
-        }, 350 + BITES.length * GAP + 120);
+          txt.textContent = FINAL; txt.classList.remove("pop"); void txt.offsetWidth; txt.classList.add("pop");
+          sayFinal();
+          setTimeout(onDone, reduce ? 300 : 1200);
+        }, START + BITES.length * GAP + 80);
       }
     }
 
