@@ -185,6 +185,20 @@
       if (!/(^|\.)googleusercontent\.com$/.test(host)) return; // 우리 사이트(구글)에서 온 메시지만
       const d = e.data;
       if (!d || d.oyo !== 1) return;
+      // 자동 로그인: 로그인 정보를 앱(이 페이지)에 보관해서 다시 열어도 유지
+      if (d.type === "auth-get") {
+        let auth = null;
+        try { auth = JSON.parse(localStorage.getItem("oyo_auth") || "null"); } catch (err) {}
+        if (e.source) e.source.postMessage({ oyo: 1, type: "auth", auth }, e.origin);
+        return;
+      }
+      if (d.type === "auth-set") {
+        try {
+          if (d.auth && d.auth.token) localStorage.setItem("oyo_auth", JSON.stringify({ name: String(d.auth.name || "").slice(0, 20), token: String(d.auth.token).slice(0, 80) }));
+          else localStorage.removeItem("oyo_auth");
+        } catch (err) {}
+        return;
+      }
       await OS_READY;
       if (d.type === "rating-alert" && OS) {
         try {
