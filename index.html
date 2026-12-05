@@ -121,6 +121,8 @@
     });
 
     let OS = null;
+    let osReady; const OS_READY = new Promise(r => { osReady = r; });
+    setTimeout(() => osReady(null), 10000);
     function refreshBar() {
       if (!OS) return;
       if (!OS.Notifications.isPushSupported()) {
@@ -157,12 +159,45 @@
           serviceWorkerParam: { scope: "/misikhoe/" }
         });
         OS = OneSignal;
+        osReady(OneSignal);
         OneSignal.User.PushSubscription.addEventListener("change", refreshBar);
         OneSignal.Notifications.addEventListener("permissionChange", refreshBar);
         refreshBar();
       } catch (e) {
         console.warn("OneSignal 준비 실패", e);
+        osReady(null);
       }
+    });
+
+    /* ── 사이트(구글 Apps Script)와 알림 설정 주고받기 ── */
+    function ratingTagOn() {
+      try { const t = OS && OS.User.getTags ? OS.User.getTags() : null; if (t && "rating_alert" in t) return t.rating_alert === "1"; } catch (e) {}
+      try { return localStorage.getItem("oyo_rating_alert") === "1"; } catch (e) { return false; }
+    }
+    function pushStatus() {
+      const supported = !!(OS && OS.Notifications.isPushSupported());
+      const subscribed = !!(supported && OS.Notifications.permission && OS.User.PushSubscription.optedIn);
+      return { oyo: 1, type: "push-status", inApp: true, supported, subscribed, ratingAlert: subscribed && ratingTagOn() };
+    }
+    window.addEventListener("message", async (e) => {
+      let host = "";
+      try { host = new URL(e.origin).hostname; } catch (err) { return; }
+      if (!/(^|\.)googleusercontent\.com$/.test(host)) return; // 우리 사이트(구글)에서 온 메시지만
+      const d = e.data;
+      if (!d || d.oyo !== 1) return;
+      await OS_READY;
+      if (d.type === "rating-alert" && OS) {
+        try {
+          if (d.on) await OS.User.addTag("rating_alert", "1");
+          else await OS.User.removeTag("rating_alert");
+          try { localStorage.setItem("oyo_rating_alert", d.on ? "1" : "0"); } catch (err) {}
+        } catch (err) { console.warn("평점 알림 설정 실패", err); }
+      }
+      if (d.type === "show-bar") {
+        try { localStorage.removeItem(DISMISS_KEY); } catch (err) {}
+        refreshBar();
+      }
+      if (e.source) e.source.postMessage(OS ? pushStatus() : { oyo: 1, type: "push-status", inApp: true, supported: false }, "*");
     });
   </script>
 </body>
