@@ -12,6 +12,10 @@
 
   <!-- 아이폰용 설정 -->
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" as="image" href="splash-body.png">
+  <link rel="preload" as="image" href="splash-top.png">
+  <link rel="preload" as="image" href="splash-eyes.png">
+  <link rel="preload" as="image" href="splash-hands.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="미식회">
@@ -55,20 +59,30 @@
       padding: 0 4px; cursor: pointer; opacity: .8;
     }
 
-    /* 로딩 화면 */
+    /* 로딩 화면: 밥버거 와구와구 */
     #splash {
-      position: fixed; inset: 0; background: #FFFFFF;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
-      color: #333; font-size: 18px; transition: opacity .4s; z-index: 10;
+      position: fixed; inset: 0; background: #FFFFFF; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+      transition: opacity .45s; cursor: pointer;
     }
-    #splash img { width: 160px; height: 160px; border-radius: 36px; }
     #splash.hide { opacity: 0; pointer-events: none; }
+    .sp-stage { position: relative; width: min(80vw, 340px); aspect-ratio: 480 / 368; transform-origin: 50% 85%; }
+    .sp-stage canvas { width: 100%; height: 100%; display: block; }
+    .sp-stage::after { content: ""; position: absolute; inset: -1px; box-shadow: inset 0 0 6px 7px #fff; pointer-events: none; }
+    .sp-stage.chomp { animation: chomp .26s ease-out; }
+    @keyframes chomp { 0% { transform: scale(1,1) } 35% { transform: scale(1.045,.955) translateY(3px) rotate(-1.2deg) } 70% { transform: scale(.985,1.02) rotate(.8deg) } 100% { transform: scale(1,1) } }
+    .crumb { position: absolute; width: 7px; height: 7px; border-radius: 50%; pointer-events: none; }
+    #sp-text { font-size: 21px; font-weight: 900; color: #333; letter-spacing: -.5px; min-height: 30px; }
+    #sp-text.pop { animation: pop .3s ease-out; }
+    @keyframes pop { 0% { transform: scale(.7) } 60% { transform: scale(1.15) } 100% { transform: scale(1) } }
+    #sp-sub { font-size: 12px; color: #999; min-height: 16px; }
   </style>
 </head>
 <body>
-  <div id="splash">
-    <img src="icon-512.png" alt="">
-    <div>불러오는 중…</div>
+  <div id="splash" aria-label="불러오는 중">
+    <div class="sp-stage" id="sp-stage"><canvas id="sp-canvas" width="480" height="368"></canvas></div>
+    <div id="sp-text">와구와구…</div>
+    <div id="sp-sub"></div>
   </div>
 
   <div id="push-bar" role="region" aria-label="알림 설정">
@@ -89,12 +103,91 @@
     /* ── 사이트 불러오기 ── */
     const frame = document.getElementById("app");
     const splash = document.getElementById("splash");
-    frame.addEventListener("load", () => splash.classList.add("hide"));
+    let appLoaded = false, animDone = false;
+    const hideSplash = () => splash.classList.add("hide");
+    const tryHide = () => { if (appLoaded && animDone) hideSplash(); };
+    frame.addEventListener("load", () => { appLoaded = true; tryHide(); });
     if (!APP_URL.startsWith("https://")) {
-      splash.querySelector("div").textContent = "index.html의 APP_URL에 웹 앱 주소를 넣어주세요";
+      document.getElementById("sp-text").textContent = "index.html의 APP_URL에 웹 앱 주소를 넣어주세요";
     } else {
-      setTimeout(() => splash.classList.add("hide"), 8000);
       frame.src = APP_URL;
+      setTimeout(hideSplash, 12000); // 너무 오래 걸리면 그냥 열기
+    }
+    splash.addEventListener("click", () => { if (animDone) hideSplash(); });
+    playSplash(() => {
+      animDone = true;
+      if (!appLoaded) document.getElementById("sp-sub").textContent = "거의 다 됐어요…";
+      setTimeout(tryHide, 450);
+    });
+
+    /* ── 로딩 애니메이션: 밥버거를 와구와구 먹으면서 눈이 점점 빨개지고, 다 먹으면 입장 ── */
+    function playSplash(onDone) {
+      const cv = document.getElementById("sp-canvas"), ctx = cv.getContext("2d");
+      const stage = document.getElementById("sp-stage"), txt = document.getElementById("sp-text");
+      const W = 480, H = 368;
+      const imgs = { body: new Image(), top: new Image(), hands: new Image(), eyes: new Image() };
+      let loaded = 0, started = false;
+      const fail = setTimeout(() => { if (!started) onDone(); }, 2500); // 그림을 못 불러오면 건너뛰기
+      Object.entries(imgs).forEach(([k, im]) => {
+        im.onload = () => { if (++loaded === 4) start(); };
+        im.onerror = () => { clearTimeout(fail); onDone(); };
+        im.src = "splash-" + k + ".png";
+      });
+      const bc = document.createElement("canvas"); bc.width = W; bc.height = H; const b = bc.getContext("2d");
+      // 한 입씩 (버거 위쪽 가운데 → 양옆 → 아래로). 먹은 자리만 아래 그림(빈손)이 보여요
+      const BITES = [[244,194],[206,201],[284,203],[244,220],[178,226],[312,230],[222,244],[268,247],[190,262],[300,264],[244,272],[244,288]];
+      const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const GAP = reduce ? 120 : 290;   // 한 입 간격(ms)
+      let done = 0;
+      function draw() {
+        ctx.clearRect(0, 0, W, H);
+        ctx.drawImage(imgs.body, 0, 0);
+        ctx.drawImage(bc, 0, 0);
+        ctx.drawImage(imgs.hands, 0, 0);
+        // 검은 눈동자가 한 입 먹을 때마다 점점 빨개짐
+        ctx.globalAlpha = Math.min(1, done / BITES.length);
+        ctx.drawImage(imgs.eyes, 0, 0);
+        ctx.globalAlpha = 1;
+      }
+      function crumbs(x, y) {
+        const r = stage.getBoundingClientRect(), sx = r.width / W, sy = r.height / H;
+        const colors = ["#fffaf0", "#f6efdd", "#7aae4d", "#e0884a", "#f4e4c4"];
+        for (let i = 0; i < 9; i++) {
+          const c = document.createElement("i");
+          c.className = "crumb"; c.style.background = colors[i % colors.length];
+          c.style.left = (x * sx - 3) + "px"; c.style.top = (y * sy - 3) + "px";
+          stage.appendChild(c);
+          const vx = (Math.random() - .5) * 140, vy = -60 - Math.random() * 90, rot = Math.random() * 360;
+          c.animate([{ transform: "translate(0,0) rotate(0)", opacity: 1 },
+                     { transform: `translate(${vx}px,${vy + 160}px) rotate(${rot}deg)`, opacity: 0 }],
+                    { duration: 650 + Math.random() * 300, easing: "cubic-bezier(.2,.6,.4,1)" }).onfinish = () => c.remove();
+        }
+      }
+      function bite(i) {
+        const [x, y] = BITES[i];
+        b.save(); b.globalCompositeOperation = "destination-out";
+        [[0,0,24],[-15,5,17],[15,5,17],[-7,-4,15],[8,-4,15]].forEach(([dx, dy, rr]) => { b.beginPath(); b.arc(x + dx, y + dy, rr, 0, 7); b.fill(); });
+        b.restore();
+        done = i + 1;
+        stage.classList.remove("chomp"); void stage.offsetWidth; stage.classList.add("chomp");
+        if (!reduce) crumbs(x, y);
+        txt.textContent = ["와구", "와구와구", "와구와구…", "냠냠", "쩝쩝", "와구와구!!"][i % 6];
+        draw();
+      }
+      function start() {
+        started = true; clearTimeout(fail);
+        b.drawImage(imgs.top, 0, 0); draw();   // 처음엔 원본 그림 그대로
+        BITES.forEach((_, i) => setTimeout(() => bite(i), 350 + i * GAP));
+        setTimeout(() => {
+          // 남은 버거 부분을 걷어내서 다 먹은 모습으로
+          b.save(); b.globalCompositeOperation = "destination-out";
+          b.beginPath(); b.ellipse(244, 240, 87, 54, 0, 0, 7); b.fill();
+          b.beginPath(); b.ellipse(245, 198, 64, 30, 0, 0, 7); b.fill();
+          b.restore(); done = BITES.length; draw();
+          txt.textContent = "다 먹었다! 😋"; txt.classList.add("pop");
+          setTimeout(onDone, reduce ? 200 : 650);
+        }, 350 + BITES.length * GAP + 120);
+      }
     }
 
     /* ── 정모 알림 받기 띠 ── */
